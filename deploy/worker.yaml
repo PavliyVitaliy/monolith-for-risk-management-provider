@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: risk-worker
+spec:
+  # One active sender is required. Recreate only coordinates normal rollouts.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: risk-worker
+  template:
+    metadata:
+      labels:
+        app: risk-worker
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: worker
+          # Publish the application image and replace this reference for your cluster.
+          image: registry.example.com/risk-demo:replace-me
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: RISK_HEALTH_HOST
+              value: "0.0.0.0"
+            - name: RISK_HEALTH_PORT
+              value: "8080"
+            - name: RISK_SHUTDOWN_GRACE
+              value: "10"
+          # Create this Secret with POSTGRES_* and RISK_PROVIDER_URL, plus a token if required.
+          envFrom:
+            - secretRef:
+                name: risk-worker-config
+          startupProbe:
+            httpGet:
+              path: /health/startup
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 10

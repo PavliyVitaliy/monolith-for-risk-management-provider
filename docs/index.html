@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="ru" id="top">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Интеграция букмекера с риск-провайдером: путь ставки, гарантии PostgreSQL и результаты проверок.">
+  <title>Интеграция букмекера с риск-провайдером</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --canvas: #101b2a;
+      --panel: #162538;
+      --raised: #1d3046;
+      --line: #334960;
+      --text: #f0f5fb;
+      --muted: #b7c8da;
+      --mint: #91e6ce;
+      --ink: #0e2926;
+      --amber: #ffcd91;
+      --radius: 14px;
+      font: 16px/1.55 system-ui, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: var(--canvas); color: var(--text); }
+    h1, h2, h3, p, dl, dd, figure { margin: 0; }
+    a { color: var(--mint); text-underline-offset: .23em; }
+    a:hover { color: #d3fff2; }
+    :focus-visible { outline: 3px solid var(--amber); outline-offset: 4px; }
+    [hidden] { display: none !important; }
+    code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    code { overflow-wrap: anywhere; color: var(--mint); font-size: .88em; }
+    .wrap { width: min(1120px, calc(100% - 64px)); margin-inline: auto; }
+    .bar, nav, .actions, .footer-links { display: flex; align-items: center; flex-wrap: wrap; }
+    .bar { min-height: 74px; gap: 12px 24px; justify-content: space-between; border-bottom: 1px solid var(--line); }
+    .brand { display: inline-flex; gap: 10px; align-items: center; color: var(--text); font-weight: 720; text-decoration: none; }
+    .brand::before { content: "↔"; display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid #599687; border-radius: 7px; color: var(--mint); }
+    nav, .actions, .footer-links { gap: 10px clamp(14px, 2.5vw, 29px); }
+    nav a, .footer-links a { color: var(--muted); font-size: .9rem; }
+    .hero { display: grid; grid-template-columns: 1.12fr 1fr; gap: clamp(32px, 6vw, 80px); align-items: center; padding-block: 74px 54px; }
+    .stack { color: var(--mint); font: .85rem/1.4 ui-monospace, monospace; }
+    h1 { margin-top: 15px; font-size: clamp(2.65rem, 5.2vw, 4.65rem); line-height: 1.01; letter-spacing: -.062em; }
+    h1 span { color: var(--mint); }
+    h2 { font-size: clamp(1.85rem, 3.6vw, 2.8rem); line-height: 1.12; letter-spacing: -.039em; }
+    h3 { font-size: 1.06rem; line-height: 1.28; }
+    .lead { max-width: 48ch; margin-block: 21px 25px; color: var(--muted); font-size: clamp(1rem, 1.7vw, 1.18rem); }
+    .primary { display: inline-block; padding: 11px 16px; border-radius: 8px; background: var(--mint); color: var(--ink); font-weight: 720; text-decoration: none; }
+    .primary:hover { background: #b8f5e4; color: var(--ink); }
+    .surface { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+    .trace { overflow: hidden; box-shadow: 0 16px 42px #050d1880; }
+    .trace figcaption { padding: 15px 20px; border-bottom: 1px solid var(--line); background: var(--raised); font-weight: 720; }
+    .trace ol { list-style: none; margin: 0; padding: 4px 20px; }
+    .trace li { display: grid; grid-template-columns: 78px 1fr; gap: 10px; padding-block: 10px; }
+    .trace li + li { border-top: 1px solid var(--line); }
+    .direction { color: var(--muted); font-size: .8rem; }
+    .trace code { font-size: .8rem; }
+    .balance { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 13px 20px; border-top: 1px solid var(--line); }
+    .balance dt { color: var(--muted); font-size: .76rem; }
+    .balance dd { font-weight: 740; font-variant-numeric: tabular-nums; }
+    .balance div:last-child dd { color: var(--mint); }
+    .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; padding-block: 22px 27px; border-top: 1px solid var(--line); }
+    .facts div { display: grid; gap: 3px; align-content: start; }
+    .facts dt { grid-row: 2; color: var(--muted); font-size: .85rem; }
+    .facts dd { font-size: clamp(1.25rem, 3.1vw, 2.05rem); font-weight: 760; line-height: 1.15; letter-spacing: -.025em; }
+    main section { border-top: 1px solid var(--line); padding-block: 52px; scroll-margin-top: 14px; }
+    .intro, .note { max-width: 78ch; color: var(--muted); margin-top: 12px; }
+    .note { font-size: .9rem; }
+    .flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; list-style: none; padding: 0; margin: 24px 0 0; }
+    .flow li { position: relative; padding: 15px; }
+    .flow li:not(:last-child)::after { content: "→"; position: absolute; right: -21px; top: calc(50% - .8em); color: var(--mint); }
+    .flow p, .card p, .case p { color: var(--muted); margin-top: 8px; font-size: .94rem; }
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 23px; }
+    .card { padding: 20px; }
+    .scenario { margin-top: 24px; padding: 20px; }
+    .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .choices button { min-height: 42px; padding: 7px 12px; cursor: pointer; border: 1px solid var(--line); border-radius: 7px; background: var(--raised); color: var(--text); font: inherit; font-size: .89rem; }
+    .choices button:hover { border-color: var(--mint); }
+    .choices button[aria-pressed="true"] { background: var(--mint); color: var(--ink); border-color: var(--mint); font-weight: 700; }
+    .case { padding: 14px 16px; border-left: 2px solid var(--mint); background: #1a303d; border-radius: 0 8px 8px 0; }
+    .case + .case { margin-top: 12px; }
+    .case p:first-of-type { margin-top: 5px; }
+    table { width: 100%; margin-top: 22px; border-spacing: 0; overflow: hidden; text-align: left; }
+    th, td { padding: 11px 15px; border-bottom: 1px solid var(--line); }
+    thead th { background: var(--raised); font-size: .85rem; color: var(--muted); }
+    tbody th { font-weight: 610; }
+    td { color: var(--mint); font-weight: 710; font-variant-numeric: tabular-nums; }
+    th:last-child, td:last-child { text-align: right; }
+    tr:last-child > * { border-bottom: 0; }
+    thead tr:last-child > * { border-bottom: 1px solid var(--line); }
+    pre { max-width: 100%; overflow: auto; margin: 12px 0 0; padding: 12px; border-radius: 8px; background: #0d1724; font-size: .83rem; }
+    pre code { color: var(--text); font-size: inherit; overflow-wrap: normal; }
+    footer { border-top: 1px solid var(--line); padding-block: 23px 34px; }
+    @media (max-width: 900px) {
+      .wrap { width: calc(100% - 44px); }
+      .hero { gap: 28px; padding-top: 48px; }
+      .flow { grid-template-columns: 1fr; gap: 19px; }
+      .flow li:not(:last-child)::after { content: "↓"; top: auto; right: auto; left: 18px; bottom: -21px; }
+    }
+    @media (max-width: 700px) {
+      .wrap { width: calc(100% - 32px); }
+      .bar { min-height: auto; padding-block: 13px; }
+      .hero, .split { grid-template-columns: minmax(0, 1fr); }
+      .hero { padding-block: 38px 28px; }
+      .facts { gap: 10px; }
+      main section { padding-block: 37px; }
+      th, td { padding: 9px 10px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="bar wrap">
+    <a class="brand" href="#top">Интеграция риск-провайдера</a>
+    <nav aria-label="Разделы проекта">
+      <a href="#architecture">Архитектура</a>
+      <a href="#scenarios">Сценарии</a>
+      <a href="#verification">Проверки</a>
+      <a href="#run">Запуск</a>
+    </nav>
+  </header>
+
+  <div class="wrap">
+    <section class="hero" aria-labelledby="title">
+      <div>
+        <p class="stack">Django · PostgreSQL · WebSocket</p>
+        <h1 id="title">От ставки до <span>подтверждения</span></h1>
+        <p class="lead">Букмекер запрашивает оценку ставки у риск-провайдера, принимает решение в Django и передаёт итог обратно. Очередь в PostgreSQL сохраняет команды после перезапуска воркера.</p>
+        <div class="actions">
+          <a class="primary" href="#run">Запустить демо</a>
+          <a href="#architecture">Как это устроено ↓</a>
+        </div>
+      </div>
+      <figure class="trace surface">
+        <figcaption>Ставка $100.00 на исход <code>home</code></figcaption>
+        <ol>
+          <li><span class="direction">Отправка</span><code>TICKET</code></li>
+          <li><span class="direction">Ответ</span><code>RECOMMENDATION: ACCEPT</code></li>
+          <li><span class="direction">Запись</span><span>Ставка принята, создана проводка</span></li>
+          <li><span class="direction">Доставка</span><code>CONFIRM_RECOMMENDATION → ACK</code></li>
+        </ol>
+        <dl class="balance">
+          <div><dt>Кошелёк до ставки</dt><dd>$500.00</dd></div>
+          <div><dt>Списание</dt><dd>$100.00</dd></div>
+          <div><dt>Остаток</dt><dd>$400.00</dd></div>
+        </dl>
+      </figure>
+    </section>
+    <dl class="facts">
+      <div><dt>тестов прошли</dt><dd>58 из 58</dd></div>
+      <div><dt>ставок с итоговым ACK за 2 с</dt><dd>2 500 из 2 500</dd></div>
+      <div><dt>макс. задержка до записи ACK</dt><dd>439,1 мс</dd></div>
+    </dl>
+  </div>
+
+  <main class="wrap">
+    <section id="architecture" aria-labelledby="architecture-title">
+      <h2 id="architecture-title">Архитектура</h2>
+      <p class="intro">Django управляет деньгами и статусом ставки. Отдельный асинхронный воркер поддерживает соединение с провайдером и вызывает синхронные транзакции монолита.</p>
+      <ol class="flow" aria-label="Путь ставки и подтверждения">
+        <li class="surface"><h3>Создание ставки</h3><p>Django сохраняет тикет и команду <code>TICKET</code> в одной транзакции PostgreSQL.</p></li>
+        <li class="surface"><h3>Оценка риска</h3><p>Воркер читает outbox, отправляет команду по WebSocket и получает рекомендацию.</p></li>
+        <li class="surface"><h3>Решение букмекера</h3><p>Статус, проводка при принятии и итоговая команда фиксируются одним коммитом.</p></li>
+        <li class="surface"><h3>Подтверждение</h3><p>Воркер отправляет итог и отмечает доставку после <code>ACK</code> провайдера.</p></li>
+      </ol>
+      <div class="split">
+        <article class="card surface"><h3>Одна проводка на ставку</h3><p>Блокировки строк тикета и кошелька упорядочивают конкурентные изменения. Уникальность проводки защищает от двойного списания.</p></article>
+        <article class="card surface"><h3>Одна операция у провайдера</h3><p><code>ticket_id</code> связывает сообщения одной ставки. <code>command_id</code> определяет конкретную операцию и сохраняется при повторе. Внешняя гарантия зависит от дедупликации у провайдера.</p></article>
+      </div>
+    </section>
+
+    <section id="scenarios" aria-labelledby="scenarios-title">
+      <h2 id="scenarios-title">Поведение при сбоях</h2>
+      <p class="intro">Три варианта для ставки на $100.00 при начальном балансе $500.00.</p>
+      <div class="scenario surface">
+        <div class="choices" role="group" aria-label="Сценарий ставки" hidden>
+          <button type="button" aria-pressed="true" aria-controls="accepted">Потерян ACK</button>
+          <button type="button" aria-pressed="false" aria-controls="declined">Рекомендация отказать</button>
+          <button type="button" aria-pressed="false" aria-controls="cancelled">Истёк дедлайн</button>
+        </div>
+        <div aria-live="polite">
+          <article class="case" id="accepted"><h3>Принята · остаток $400.00</h3><p>Проводка уже сохранена. Если ACK на подтверждение потерялся, воркер отправит <code>CONFIRM_RECOMMENDATION</code> повторно с прежним <code>command_id</code>. По контракту провайдер повторит ACK без второго применения команды.</p></article>
+          <article class="case" id="declined"><h3>Отклонена · остаток $500.00</h3><p>Django сохраняет отказ без проводки. Воркер доставляет <code>DECLINE_RECOMMENDATION</code>. При нехватке средств букмекер также отклонит ставку после рекомендации <code>ACCEPT</code>.</p></article>
+          <article class="case" id="cancelled"><h3>Отменена · остаток $500.00</h3><p>При истечении дедлайна Django сохраняет отмену, воркер доставляет <code>REQUEST_CANCELLATION</code>. Поздняя рекомендация по отменённой ставке уже не меняет баланс.</p></article>
+        </div>
+      </div>
+      <p class="note">При неопределённом результате коммита воркер сначала перечитывает тикет под блокировкой. Если процесс остановился до записи отмены, восстановление опирается на сохранённое состояние и дедлайн.</p>
+    </section>
+
+    <section id="verification" aria-labelledby="verification-title">
+      <h2 id="verification-title">Проверки и нагрузка</h2>
+      <p class="intro">Интеграционные тесты используют PostgreSQL и WebSocket. Проверены денежные переходы, откат транзакции, потеря ACK, повторная доставка, перезапуск воркера и завершение по <code>SIGTERM</code>.</p>
+      <table class="surface">
+        <thead><tr><th scope="col">Показатель</th><th scope="col">Результат</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Основной набор тестов</th><td>58 из 58</td></tr>
+          <tr><th scope="row">Покрытие строк / ветвлений</th><td>100% / 99,39%</td></tr>
+          <tr><th scope="row">Итоговый ACK за 2 с от создания</th><td>2 500 из 2 500</td></tr>
+          <tr><th scope="row">Поздние ACK / незавершённые ставки</th><td>0 / 0</td></tr>
+        </tbody>
+      </table>
+      <p class="note">Локальный прогон: 50 тикетов/с в течение 30 с, затем 100 тикетов/с в течение 10 с. Один воркер, одна WS-сессия, окно 64 тикета, задержка ответа эмулятора 200 мс. Это измеренный профиль стенда. Пропускная способность реального провайдера требует отдельного замера.</p>
+    </section>
+
+    <section id="run" aria-labelledby="run-title">
+      <h2 id="run-title">Запуск и наблюдение</h2>
+      <p class="intro">Выполните команды из корня проекта. Docker Compose поднимет PostgreSQL, применит миграции и запустит воркер с эмулятором.</p>
+      <div class="split">
+        <article class="card surface">
+          <h3>Провести ставку</h3>
+          <pre tabindex="0"><code>docker compose up --build -d
+docker compose exec -T worker python manage.py create_wallet 50000</code></pre>
+          <p>Подставьте <code>wallet_id</code> из ответа вместо <code>1</code>. Суммы задаются в центах США.</p>
+          <pre tabindex="0"><code>docker compose exec -T worker python manage.py create_ticket 1 10000 home
+docker compose logs --tail 20 worker</code></pre>
+          <p>В логах найдите свой <code>ticket_id</code>, итог <code>accepted</code> и событие доставки команды.</p>
+        </article>
+        <article class="card surface">
+          <h3>Запустить проверки и посмотреть метрики</h3>
+          <pre tabindex="0"><code>docker compose run --rm worker python manage.py test
+docker compose run --rm worker python manage.py test risk.tests.load_profile
+curl -fsS http://127.0.0.1:8080/metrics | grep '^risk_'</code></pre>
+          <p>Воркер экспортирует состояние WebSocket, размер и возраст очереди, задержки, повторы и исходы. После старта стенда откройте <code>http://127.0.0.1:8080/metrics</code> в браузере или выполните команду выше.</p>
+        </article>
+      </div>
+      <p class="note">Пример Kubernetes Deployment использует одну реплику, стратегию <code>Recreate</code> и пробы startup, readiness и liveness. CLI заменяет вход монолита, риск-модель демонстрирует эмулятор. Вопросы к реальному провайдеру и принятые ответы собраны в <code>docs/design.md</code>, команды и условия замеров — в <code>docs/verification.md</code>.</p>
+    </section>
+  </main>
+
+  <footer class="wrap footer-links" aria-label="Навигация по проекту">
+    <a href="#top">К началу ↑</a>
+    <a href="#architecture">Архитектура</a>
+    <a href="#verification">Проверки</a>
+    <a href="#run">Команды запуска</a>
+  </footer>
+
+  <script>
+    const scenarioChoices = document.querySelector(".choices");
+    const scenarioButtons = [...scenarioChoices.querySelectorAll("button")];
+    const scenarioPanels = scenarioButtons.map(button => document.getElementById(button.getAttribute("aria-controls")));
+
+    function selectScenario(activeButton) {
+      for (const [index, button] of scenarioButtons.entries()) {
+        const isActive = button === activeButton;
+        button.setAttribute("aria-pressed", String(isActive));
+        scenarioPanels[index].hidden = !isActive;
+      }
+    }
+
+    for (const button of scenarioButtons) {
+      button.addEventListener("click", () => selectScenario(button));
+    }
+    selectScenario(scenarioButtons[0]);
+    scenarioChoices.hidden = false;
+  </script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+x-app: &app
+  build: .
+  image: risk-demo:local
+
+# Local demo settings for the bundled PostgreSQL instance.
+x-database: &database
+  POSTGRES_DB: risk_demo
+  POSTGRES_USER: risk_demo
+  POSTGRES_PASSWORD: local-demo-password
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment: *database
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    <<: *app
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    environment:
+      <<: *database
+      POSTGRES_HOST: db
+    depends_on:
+      db:
+        condition: service_healthy
+
+  provider:
+    <<: *app
+    command: ["python", "-m", "provider_demo", "--host", "0.0.0.0", "--port", "8765"]
+
+  worker:
+    <<: *app
+    environment:
+      <<: *database
+      POSTGRES_HOST: db
+      RISK_PROVIDER_URL: ws://provider:8765
+      RISK_HEALTH_HOST: "0.0.0.0"
+      RISK_HEALTH_PORT: "8080"
+      RISK_SHUTDOWN_GRACE: "10"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      provider:
+        condition: service_started
+    ports:
+      - "127.0.0.1:8080:8080"
+    stop_grace_period: 20s
+
+volumes:
+  postgres-data:
